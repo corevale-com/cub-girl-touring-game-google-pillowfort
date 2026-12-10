@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>こぐまの旅路</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script>
+  <script type="importmap">
+  {"imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+    "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+  }}
+  </script>
+  <script src="https://www.gstatic.com/pillowfort/touch-gamepad/v1.js" crossorigin="anonymous"></script>
+  <style>
+    @font-face {
+      font-family: 'VarelaRound';
+      src: url('assets/fonts/VarelaRound-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg-cream: rgba(252, 246, 232, 0.90);
+      --bg-cream-strong: rgba(254, 249, 238, 0.96);
+      --border-wood: #8b5e3c;
+      --border-soft: rgba(139, 94, 60, 0.38);
+      --text-ink: #3c2a1e;
+      --text-muted: #6e523d;
+      --accent-forest: #3d7a5a;
+      --accent-forest-hover: #2f6347;
+      --accent-amber: #d9822b;
+      --accent-gold: #e5a922;
+      --accent-onsen: #2e8ea3;
+      --accent-coral: #d9534f;
+      --shadow-cozy: 0 6px 20px rgba(48, 30, 14, 0.22);
+      --font-ui: 'VarelaRound', 'Hiragino Maru Gothic ProN', 'Yu Gothic', 'Meiryo', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #c7e0cf;
+      font-family: var(--font-ui);
+      color: var(--text-ink);
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #game-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    /* Fullscreen HUD layer */
+    #ui-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      z-index: 10;
+    }
+
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .hud-panel {
+      background: var(--bg-cream);
+      border: 2px solid var(--border-wood);
+      border-radius: 14px;
+      box-shadow: var(--shadow-cozy);
+      padding: 10px 14px;
+      backdrop-filter: blur(4px);
+    }
+
+    /* Top-left: Gauges & Speed */
+    .hud-gauges {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 184px;
+    }
+
+    .gauge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .gauge-label {
+      width: 52px;
+      flex-shrink: 0;
+      color: var(--text-ink);
+    }
+
+    .gauge-track {
+      flex: 1;
+      height: 11px;
+      background: rgba(60, 42, 30, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border-soft);
+    }
+
+    .gauge-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      transition: width 0.12s linear, background-color 0.25s ease;
+    }
+
+    .gauge-fill.fuel {
+      background: linear-gradient(90deg, #e59322, #f2be42);
+    }
+
+    .gauge-fill.energy {
+      background: linear-gradient(90deg, #3d9970, #6bc48e);
+    }
+
+    .gauge-fill.low {
+      background: linear-gradient(90deg, #d94c42, #f0745d) !important;
+    }
+
+    .speed-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-top: 3px;
+      border-top: 1px dashed var(--border-soft);
+      font-size: 13px;
+    }
+
+    .speed-value {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent-forest);
+      letter-spacing: 0.02em;
+    }
+
+    .speed-unit {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-left: 2px;
+    }
+
+    .dist-value {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Top-center: Weather & Scenic Spot */
+    .hud-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      max-width: 42vw;
+    }
+
+    .weather-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-cream);
+      border: 2px solid var(--border-wood);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: var(--shadow-cozy);
+      white-space: nowrap;
+    }
+
+    .area-badge {
+      font-size: 12px;
+      color: var(--text-muted);
+      background: rgba(252, 246, 232, 0.82);
+      border: 1px solid var(--border-soft);
+      border-radius: 999px;
+      padding: 3px 12px;
+    }
+
+    .toast-banner {
+      background: rgba(61, 122, 90, 0.94);
+      color: #fffdf7;
+      border: 2px solid #f7e7c4;
+      border-radius: 12px;
+      padding: 8px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: var(--shadow-cozy);
+      text-align: center;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .toast-banner.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast-banner.warn {
+      background: rgba(196, 86, 62, 0.94);
+    }
+
+    .toast-banner.onsen {
+      background: rgba(46, 142, 163, 0.95);
+    }
+
+    /* Top-right: Acorns, Score, Upgrade, Mute */
+    .hud-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .hud-stats-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-cream);
+      border: 2px solid var(--border-wood);
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: var(--shadow-cozy);
+      white-space: nowrap;
+    }
+
+    .stat-chip .num {
+      color: var(--accent-amber);
+      font-size: 16px;
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      background: var(--bg-cream);
+      border: 2px solid var(--border-wood);
+      border-radius: 12px;
+      padding: 7px 11px;
+      font-size: 15px;
+      color: var(--text-ink);
+      font-family: var(--font-ui);
+      box-shadow: var(--shadow-cozy);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-cream-strong);
+      transform: translateY(-1px);
+    }
+
+    .icon-btn:active {
+      transform: translateY(1px);
+    }
+
+    .upgrade-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      background: var(--bg-cream);
+      border: 2px solid var(--border-wood);
+      border-radius: 12px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-ink);
+      font-family: var(--font-ui);
+      box-shadow: var(--shadow-cozy);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .upgrade-btn.ready {
+      background: linear-gradient(135deg, #fff5d6, #ffe39e);
+      border-color: #c77c16;
+      animation: pulse-gentle 1.8s infinite ease-in-out;
+    }
+
+    .upgrade-btn:disabled {
+      opacity: 0.78;
+      cursor: default;
+      animation: none;
+    }
+
+    .upgrade-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    @keyframes pulse-gentle {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+
+    /* Bottom-center: Subtle Control Hint */
+    .hud-bottom {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      width: 100%;
+    }
+
+    .controls-hint {
+      background: rgba(252, 246, 232, 0.80);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+      box-shadow: 0 4px 12px rgba(48, 30, 14, 0.14);
+    }
+
+    /* Title & Game Over Overlays */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 20;
+      pointer-events: auto;
+      background: radial-gradient(circle at center, rgba(255, 248, 230, 0.12) 0%, rgba(36, 48, 38, 0.42) 100%);
+      transition: opacity 0.35s ease;
+    }
+
+    .overlay-screen.hidden {
+      display: none;
+    }
+
+    .cozy-card {
+      background: var(--bg-cream-strong);
+      border: 3px solid var(--border-wood);
+      border-radius: 22px;
+      box-shadow: 0 18px 42px rgba(38, 24, 12, 0.34);
+      padding: 26px 32px;
+      max-width: 480px;
+      width: 100%;
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      text-align: center;
+      position: relative;
+    }
+
+    .cozy-badge {
+      display: inline-block;
+      background: #e9f3ea;
+      color: var(--accent-forest);
+      border: 1.5px solid #9cc2a7;
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .cozy-title {
+      margin: 0 0 8px 0;
+      font-size: 36px;
+      line-height: 1.2;
+      color: var(--text-ink);
+      letter-spacing: 0.04em;
+    }
+
+    .cozy-subtitle {
+      margin: 0 0 16px 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--text-muted);
+    }
+
+    .cozy-tips {
+      background: rgba(139, 94, 60, 0.08);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text-ink);
+    }
+
+    .cozy-tips div {
+      margin-bottom: 3px;
+    }
+
+    .cozy-tips div:last-child {
+      margin-bottom: 0;
+    }
+
+    .primary-btn {
+      cursor: pointer;
+      display: inline-block;
+      background: linear-gradient(180deg, #4a906b, #366f51);
+      color: #fffdf7;
+      border: 2px solid #26513a;
+      border-radius: 14px;
+      padding: 13px 36px;
+      font-size: 18px;
+      font-weight: 700;
+      font-family: var(--font-ui);
+      box-shadow: 0 5px 0 #26513a, 0 10px 20px rgba(38, 81, 58, 0.28);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+    }
+
+    .primary-btn:hover {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+
+    .primary-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #26513a;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 14px 0 18px 0;
+    }
+
+    .summary-item {
+      background: rgba(139, 94, 60, 0.08);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .summary-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .summary-val {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-ink);
+    }
+
+    /* Hide HUD cleanly on title screen */
+    #ui-layer.title-mode {
+      display: none;
+    }
+
+    /* Compact layout for landscape mobile phones */
+    @media (max-height: 540px) {
+      .overlay-screen {
+        padding: 10px 16px;
+      }
+      .cozy-card {
+        padding: 14px 20px;
+        max-width: 560px;
+        border-radius: 16px;
+      }
+      .cozy-badge {
+        padding: 2px 10px;
+        font-size: 11px;
+        margin-bottom: 4px;
+      }
+      .cozy-title {
+        font-size: 24px;
+        margin-bottom: 4px;
+      }
+      .cozy-subtitle {
+        font-size: 12px;
+        margin-bottom: 10px;
+        line-height: 1.4;
+      }
+      .cozy-tips {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 12px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .cozy-tips div {
+        margin-bottom: 0;
+      }
+      .primary-btn {
+        padding: 9px 28px;
+        font-size: 15px;
+      }
+      .summary-grid {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin: 10px 0 12px 0;
+      }
+      .summary-item {
+        padding: 7px 6px;
+      }
+      .summary-val {
+        font-size: 16px;
+      }
+      .controls-hint {
+        display: none;
+      }
+    }
+
+    /* Responsive adjustments for smaller / portrait screens */
+    @media (max-width: 760px) {
+      #ui-layer {
+        padding: 10px;
+      }
+      .hud-gauges {
+        min-width: 148px;
+        padding: 8px 10px;
+      }
+      .gauge-label {
+        width: 44px;
+        font-size: 11px;
+      }
+      .speed-value {
+        font-size: 17px;
+      }
+      .weather-pill {
+        font-size: 11px;
+        padding: 5px 10px;
+      }
+      .stat-chip {
+        font-size: 12px;
+        padding: 5px 9px;
+      }
+      .upgrade-btn {
+        font-size: 11px;
+        padding: 6px 9px;
+      }
+      .controls-hint {
+        display: none;
+      }
+      .cozy-card {
+        padding: 18px 18px;
+      }
+      .cozy-title {
+        font-size: 26px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Live Gameplay HUD -->
+  <div id="ui-layer" class="title-mode">
+    <div class="hud-top">
+      <div class="hud-panel hud-gauges">
+        <div class="gauge-row">
+          <span class="gauge-label">燃料</span>
+          <div class="gauge-track"><div id="fuel-bar" class="gauge-fill fuel"></div></div>
+        </div>
+        <div class="gauge-row">
+          <span class="gauge-label">げんき</span>
+          <div class="gauge-track"><div id="energy-bar" class="gauge-fill energy"></div></div>
+        </div>
+        <div class="speed-row">
+          <div><span id="speed-val" class="speed-value">0</span><span class="speed-unit">km/h</span></div>
+          <div id="dist-val" class="dist-value">0.0 km</div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="weather-pill" class="weather-pill">☀ 晴れ（走りやすい）</div>
+        <div id="area-badge" class="area-badge">木漏れ日の森</div>
+        <div id="toast-banner" class="toast-banner"></div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-stats-row">
+          <div class="stat-chip">🌰 <span id="acorn-val" class="num">0</span></div>
+          <div class="stat-chip">スコア <span id="score-val" class="num">0</span></div>
+          <button id="mute-btn" class="icon-btn" type="button" aria-label="音量切替">🔊</button>
+        </div>
+        <button id="upgrade-btn" class="upgrade-btn" type="button">
+          <span id="upgrade-title">タイヤ Lv.1 → レインタイヤ (🌰5)</span>
+          <span id="upgrade-sub" class="upgrade-sub">雨・水たまりのすべり軽減 [U]</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="controls-hint">WASD / 矢印キー：運転　・　左ドラッグ：カメラ視点　・　Space：ベル　・　U：タイヤ強化</div>
+    </div>
+  </div>
+
+  <!-- Title Overlay -->
+  <div id="title-screen" class="overlay-screen">
+    <div class="cozy-card">
+      <div class="cozy-badge">ほのぼの3Dツーリング</div>
+      <h1 class="cozy-title">こぐまの旅路</h1>
+      <p class="cozy-subtitle">森と温泉をめぐる、こぐまの小さなバイク旅。<br>金のどんぐりを集めながら、気ままに走ろう。</p>
+      <div class="cozy-tips">
+        <div>🛵 <strong>WASD / 矢印キー</strong>：アクセル・ブレーキ・ハンドル</div>
+        <div>🌰 <strong>金のどんぐり</strong>を集めてタイヤを強化しよう（雨や水たまりに強くなる！）</div>
+        <div>⛽ <strong>休憩所</strong>で給油＆どんぐりお届け、♨ <strong>露天温泉</strong>でげんき回復</div>
+        <div>🦔 道端の<strong>ハリネズミ</strong>に気をつけて、ベル（Space）でやさしく合図</div>
+      </div>
+      <button id="start-btn" class="primary-btn" type="button">出発する</button>
+    </div>
+  </div>
+
+  <!-- Game Over / Cozy Rest Summary Overlay -->
+  <div id="gameover-screen" class="overlay-screen hidden">
+    <div class="cozy-card">
+      <div class="cozy-badge">ひと休み</div>
+      <h2 id="gameover-title" class="cozy-title" style="font-size: 30px;">おつかれさま！</h2>
+      <p id="gameover-reason" class="cozy-subtitle">燃料がなくなったので、木陰でちょっと休憩です。</p>
+      <div class="summary-grid">
+        <div class="summary-item">
+          <div class="summary-label">今回のスコア</div>
+          <div id="sum-score" class="summary-val">0</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">ハイスコア</div>
+          <div id="sum-high" class="summary-val">0</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">集めたどんぐり</div>
+          <div id="sum-acorns" class="summary-val">0</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">走行距離</div>
+          <div id="sum-dist" class="summary-val">0.0 km</div>
+        </div>
+      </div>
+      <button id="restart-btn" class="primary-btn" type="button">もう一度走る</button>
+    </div>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>
